@@ -36,6 +36,15 @@ public static partial class ForegroundApp
         return new ProcessIdentity((int)pid, Path.GetFileName(path), path);
     }
 
+    /// <summary>The process ID that owns the foreground window, or 0. Works even when the process can't be opened.</summary>
+    public static int GetProcessId()
+    {
+        nint hwnd = GetForegroundWindow();
+        if (hwnd == 0) return 0;
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        return (int)pid;
+    }
+
     private sealed class ChildSearch(uint hostPid)
     {
         public uint HostPid { get; } = hostPid;
