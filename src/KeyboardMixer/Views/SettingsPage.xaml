@@ -67,18 +67,12 @@
                 Margin="0,0,0,12"
                 IsClosable="False"
                 IsOpen="{x:Bind ViewModel.IsPaused, Mode=OneWay}"
-                Message="Volume shortcuts won't work until you resume them."
+                Message="Keyboard shortcuts won't work until you resume them."
                 Severity="Warning">
                 <InfoBar.ActionButton>
                     <Button Command="{x:Bind ViewModel.ResumeCommand}" Content="Resume" />
                 </InfoBar.ActionButton>
             </InfoBar>
-
-            <TextBlock
-                Margin="1,0,0,8"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="Hold a shortcut's keys and press Volume Up or Volume Down on your keyboard (or turn the volume wheel), or press Mute to mute and unmute the app. The volume keys on their own still control the main Windows volume. No volume keys? Edit a shortcut and pick any other keys, like F9, F10 and F11."
-                TextWrapping="Wrap" />
 
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="Whichever app you're using" />
 

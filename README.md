@@ -1,6 +1,6 @@
 # KeyboardMixer
 
-Change the volume of individual Windows apps with your keyboard's volume keys.
+Per-app volume and microphone mute for Windows, from your keyboard.
 
 <p align="center">
   <a href="https://github.com/troyhayes/KeyboardMixer/releases/latest/download/KeyboardMixer-Setup.exe"><img src="https://img.shields.io/github/v/release/troyhayes/KeyboardMixer?label=Download%20for%20Windows&style=for-the-badge&logo=windows&color=0078D4" alt="Download KeyboardMixer for Windows" height="40"></a>
