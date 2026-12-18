@@ -20,11 +20,11 @@ Per-app volume and microphone mute for Windows, from your keyboard.
 A small Windows 11-style flyout shows the app, its icon and its new volume level, and appears over borderless and fullscreen games. Drag its slider with the mouse, or click the arrow to see and mix every app playing audio. KeyboardMixer runs quietly in the system tray, can start with Windows, and never connects to the internet.
 
 <p align="center">
-  <img src="docs/flyout.png" alt="The volume flyout showing Discord at 60%" width="475">
+  <img src="docs/flyout.png" alt="The volume flyout above the taskbar, showing Firefox at 50% with the arrow to show all apps" width="640">
 </p>
 
 <p align="center">
-  <img src="docs/settings.png" alt="The KeyboardMixer settings window with shortcuts for the focused app, Discord and Firefox" width="600">
+  <img src="docs/settings.png" alt="The KeyboardMixer settings window: the focused-app shortcut and fallback, shortcuts for Discord and Firefox, volume flyout options and the microphone mute shortcut" width="600">
 </p>
 
 ## Installing
