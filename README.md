@@ -14,9 +14,10 @@ Change the volume of individual Windows apps with your keyboard's volume keys.
 - **Ctrl + Volume Up/Down** changes the volume of the app you're using; **Ctrl + Mute** mutes or unmutes it.
 - **Your own shortcuts** (for example Ctrl + Shift + Volume) always control one specific app, such as your music player or voice chat, whatever window is focused. They work with the Mute key too.
 - The volume and mute keys on their own still control the main Windows volume.
+- **Microphone mute:** set a shortcut to mute and unmute your default microphone, or all of them, with a distinct sound for each.
 - **No volume keys?** Any shortcut can use other keys instead, for example Ctrl + Alt + F9 / F10 / F11 for down, up and mute.
 
-A small Windows 11-style flyout shows the app, its icon and its new volume level. KeyboardMixer runs quietly in the system tray and can start with Windows.
+A small Windows 11-style flyout shows the app, its icon and its new volume level, and appears over borderless and fullscreen games. Drag its slider with the mouse, or click the arrow to see and mix every app playing audio. KeyboardMixer runs quietly in the system tray, can start with Windows, and never connects to the internet.
 
 <p align="center">
   <img src="docs/flyout.png" alt="The volume flyout showing Discord at 60%" width="475">
@@ -42,9 +43,11 @@ It installs just for you (no admin prompt) to `%LocalAppData%\KeyboardMixerpp` 
 Open settings from the tray icon (left-click, or right-click → **Open settings**). Everything is on one page:
 
 - **Shortcuts**: the focused-app shortcut, plus your app shortcuts. Add one by picking from the apps currently playing audio, typing a program name, or browsing for an `.exe`. Each shortcut uses the volume keys by default; click a key in the shortcut dialog to record a different one.
-- **Volume and flyout**: volume step (1–25%), flyout monitor and position, with a preview button.
+  - **Fall back to the last app playing audio** (off by default): if the app you're using isn't playing anything (the desktop, File Explorer), the focused-app shortcut changes the last app you used that is, such as your browser.
+- **Volume flyout**: volume step (1–25%), monitor, position, **always show all apps** (open the flyout already expanded), and an optional **tick sound** that follows the new volume level, with a preview button.
+- **Microphone**: a mute shortcut (none by default) and whether it mutes the default microphone or all of them.
 - **Startup**: start with Windows, start minimized.
-- **About**: version and settings file location.
+- **About**: version, settings file location, and detailed logging.
 
 Right-click the tray icon to **pause** all shortcuts or **exit**.
 
@@ -52,8 +55,8 @@ If a shortcut shows a ⚠ warning, another program already owns that key combina
 
 ## How it works
 
-- **Shortcuts use `RegisterHotKey`**, not a low-level keyboard hook. Windows only fires a hotkey on an exact modifier match and swallows the key, so there is no hook that Windows can silently remove, no key state to get "stuck", and Ctrl and Ctrl+Shift shortcuts never overlap. Each shortcut is modifiers (Ctrl, Alt, Shift, Win; left and right count the same) plus one key per action. Holding a non-modifier key (like CapsLock + Volume) isn't possible with `RegisterHotKey` and would need a keyboard hook, so it isn't supported. F13–F24 can be used without modifiers; other keys need at least one so they don't take over typing or the normal volume keys.
-- **Volume** goes through the Windows Core Audio session API on a dedicated background thread. Sessions are collected from *every* active playback device and grouped by executable name, so multi-process apps (browsers, Discord, Spotify) change together.
+- **Shortcuts use `RegisterHotKey`**, not a low-level keyboard hook. (A hook is installed only while the shortcut dialog is recording a key, so the key you press, like Mute, doesn't also act on Windows.) Windows only fires a hotkey on an exact modifier match and swallows the key, so there is no hook that Windows can silently remove, no key state to get "stuck", and Ctrl and Ctrl+Shift shortcuts never overlap. Each shortcut is modifiers (Ctrl, Alt, Shift, Win; left and right count the same) plus one key per action. Holding a non-modifier key (like CapsLock + Volume) isn't possible with `RegisterHotKey` and would need a keyboard hook, so it isn't supported. F13–F24 can be used without modifiers; other keys need at least one so they don't take over typing or the normal volume keys.
+- **Volume** goes through the Windows Core Audio session API on a dedicated background thread. Sessions are collected from *every* active playback device and grouped by executable name, so multi-process apps (browsers, Discord, Spotify) change together. Apps that block other programs from inspecting them (some games with anti-cheat) are identified from their audio session instead. KeyboardMixer never controls its own audio.
 - **Settings** are stored as JSON in `%LocalAppData%\KeyboardMixer\settings.json`. Diagnostics go to `log.txt` in the same folder.
 
 ## Building
