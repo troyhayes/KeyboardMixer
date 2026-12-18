@@ -63,6 +63,8 @@ public partial class App : Application
         Win32.EnableDarkMenus();
 
         Settings = new SettingsService(new SettingsStore());
+        Log.DetailedEnabled = Settings.Current.DetailedLogging;
+        Settings.Changed += (_, _) => Log.DetailedEnabled = Settings.Current.DetailedLogging;
         Audio = new AudioWorker();
         Flyout = new FlyoutWindow();
 
@@ -133,6 +135,8 @@ public partial class App : Application
         _tray.Dispose();
         _host.Dispose();
         Audio.Dispose();
+        Log.Info("Exiting");
+        Log.Flush();
         Exit();
     }
 }

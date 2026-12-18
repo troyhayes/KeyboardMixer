@@ -25,6 +25,16 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void TickSound_IsOffByDefault_AndBadValuesReset()
+    {
+        Assert.Equal(FeedbackSound.Off, AppSettings.CreateDefault().Flyout.Sound);
+
+        var settings = new AppSettings { Flyout = new FlyoutSettings { Sound = (FeedbackSound)42 } };
+        settings.Normalize();
+        Assert.Equal(FeedbackSound.Off, settings.Flyout.Sound);
+    }
+
+    [Fact]
     public void MissingFile_GivesDefaults() =>
         Assert.Single(new SettingsStore(FilePath).Load().Bindings);
 

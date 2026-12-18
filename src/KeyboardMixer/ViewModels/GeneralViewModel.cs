@@ -34,6 +34,14 @@ public sealed partial class GeneralViewModel : ObservableObject
         "Top left",
     ];
 
+    // Same order as the FeedbackSound enum.
+    public IReadOnlyList<string> SoundOptions { get; } =
+    [
+        "Off",
+        "Only in exclusive fullscreen games",
+        "Always",
+    ];
+
     public double MinVolumeStep => VolumeMath.MinStep;
     public double MaxVolumeStep => VolumeMath.MaxStep;
 
@@ -87,6 +95,18 @@ public sealed partial class GeneralViewModel : ObservableObject
     {
         get => (int)_settings.Current.Flyout.Position;
         set => Update(value >= 0 && value != PositionIndex, () => _settings.Current.Flyout.Position = (FlyoutPosition)value);
+    }
+
+    public int SoundIndex
+    {
+        get => (int)_settings.Current.Flyout.Sound;
+        set => Update(value >= 0 && value != SoundIndex, () => _settings.Current.Flyout.Sound = (FeedbackSound)value);
+    }
+
+    public bool DetailedLogging
+    {
+        get => _settings.Current.DetailedLogging;
+        set => Update(_settings.Current.DetailedLogging != value, () => _settings.Current.DetailedLogging = value);
     }
 
     [RelayCommand]

@@ -15,10 +15,14 @@
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
 
+        <!--  Click the icon to mute, like the Windows volume flyout. Transparent background so the whole square is clickable.  -->
         <Grid
+            x:Name="IconArea"
             Width="32"
             Height="32"
-            VerticalAlignment="Center">
+            VerticalAlignment="Center"
+            AllowFocusOnInteraction="False"
+            Background="Transparent">
             <FontIcon
                 x:Name="FallbackIcon"
                 FontSize="22"
@@ -38,12 +42,15 @@
                 MaxLines="1"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
                 TextTrimming="CharacterEllipsis" />
+            <!--  Never takes focus, so clicking it can't pull focus away from a game.  -->
             <Slider
                 x:Name="VolumeSlider"
-                IsHitTestVisible="False"
+                AllowFocusOnInteraction="False"
                 IsTabStop="False"
+                IsThumbToolTipEnabled="False"
                 Maximum="100"
-                Minimum="0" />
+                Minimum="0"
+                StepFrequency="1" />
             <TextBlock
                 x:Name="NoAudioText"
                 Margin="0,4,0,8"

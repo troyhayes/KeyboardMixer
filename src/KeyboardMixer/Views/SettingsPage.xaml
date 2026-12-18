@@ -195,6 +195,14 @@
                             ItemsSource="{x:Bind General.PositionOptions}"
                             SelectedIndex="{x:Bind General.PositionIndex, Mode=TwoWay}" />
                     </controls:SettingsCard>
+                    <controls:SettingsCard
+                        Description="A short tick on each change. Games in exclusive fullscreen hide every window, including this flyout."
+                        Header="Tick sound">
+                        <ComboBox
+                            MinWidth="260"
+                            ItemsSource="{x:Bind General.SoundOptions}"
+                            SelectedIndex="{x:Bind General.SoundIndex, Mode=TwoWay}" />
+                    </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
@@ -227,6 +235,11 @@
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard Description="{x:Bind SettingsPath}" Header="Settings file">
                         <Button Click="OnOpenSettingsFolderClick" Content="Open folder" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard
+                        Description="Record every shortcut press and flyout in log.txt (next to the settings file), to help track down problems."
+                        Header="Detailed logging">
+                        <ToggleSwitch IsOn="{x:Bind General.DetailedLogging, Mode=TwoWay}" />
                     </controls:SettingsCard>
                     <controls:SettingsCard
                         Click="OnSourceClick"

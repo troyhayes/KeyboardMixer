@@ -20,6 +20,15 @@ public sealed class AudioSessionService : IDisposable
 {
     private readonly MMDeviceEnumerator _enumerator = new();
 
+    // The last app's sessions, kept for up to a second between changes. Holding a shortcut key
+    // (auto-repeat) or dragging the flyout slider changes the same app many times a second; with
+    // this, each change is a few cheap COM calls instead of enumerating every device and session.
+    private static readonly TimeSpan SessionCacheLifetime = TimeSpan.FromSeconds(1);
+    private Snapshot? _cachedSnapshot;
+    private List<SessionEntry> _cachedMatches = [];
+    private string? _cachedExe;
+    private DateTime _cachedAtUtc;
+
     /// <summary>Apps that currently have an audio session, sorted by display name.</summary>
     public IReadOnlyList<AudioApp> GetApps()
     {
@@ -71,19 +80,87 @@ public sealed class AudioSessionService : IDisposable
             return (VolumeMath.ToPercent(first.Volume), mute);
         });
 
+    /// <summary>
+    /// Sets every session of <paramref name="exeName"/> to <paramref name="percent"/>, and unmutes
+    /// it unless the new level is 0, like dragging the Windows volume slider.
+    /// </summary>
+    public VolumeChange SetVolume(string exeName, string? knownExePath, int percent) =>
+        Apply(exeName, knownExePath, matches =>
+        {
+            percent = Math.Clamp(percent, 0, 100);
+            float level = percent / 100f;
+            ForEachSession(matches, v =>
+            {
+                v.Volume = level;
+                if (percent > 0 && v.Mute) v.Mute = false;
+            });
+            bool muted = percent == 0 && matches[0].Control.SimpleAudioVolume.Mute;
+            return (percent, muted);
+        });
+
+    /// <summary>Lets go of the sessions kept between changes. Called when the flyout hides.</summary>
+    public void ReleaseAdjustSessions()
+    {
+        _cachedSnapshot?.Dispose();
+        _cachedSnapshot = null;
+        _cachedMatches = [];
+        _cachedExe = null;
+    }
+
+    /// <summary>
+    /// The sessions of <paramref name="exeName"/>, reused from the last call when it was for the
+    /// same app less than a second ago. An empty result is never reused, so an app that just
+    /// started playing is found right away.
+    /// </summary>
+    private List<SessionEntry> GetMatches(string exeName, bool forceRefresh)
+    {
+        var now = DateTime.UtcNow;
+        if (forceRefresh || _cachedSnapshot is null || _cachedMatches.Count == 0 ||
+            !ExeName.Matches(_cachedExe, exeName) || now - _cachedAtUtc > SessionCacheLifetime)
+        {
+            ReleaseAdjustSessions();
+            _cachedSnapshot = TakeSnapshot();
+            _cachedMatches = _cachedSnapshot.Sessions.Where(s => ExeName.Matches(s.ExeName, exeName)).ToList();
+            _cachedExe = exeName;
+            _cachedAtUtc = now;
+        }
+        return _cachedMatches;
+    }
+
+    /// <summary>
+    /// The executable behind the audio sessions of process <paramref name="pid"/>, or null if it
+    /// has none. Used when the focused process can't be opened directly: the audio service still
+    /// knows which program a session belongs to.
+    /// </summary>
+    public ProcessIdentity? FindProcess(int pid)
+    {
+        if (pid <= 0) return null;
+        using var snapshot = TakeSnapshot();
+        var match = snapshot.Sessions.FirstOrDefault(s => s.Pid == pid);
+        return match is null ? null : new ProcessIdentity(pid, match.ExeName, match.ExePath);
+    }
+
     private VolumeChange Apply(string exeName, string? knownExePath, Func<List<SessionEntry>, (int Volume, bool Muted)> change)
     {
-        using var snapshot = TakeSnapshot();
-        var matches = snapshot.Sessions.Where(s => ExeName.Matches(s.ExeName, exeName)).ToList();
+        for (int attempt = 0; ; attempt++)
+        {
+            var matches = GetMatches(exeName, forceRefresh: attempt > 0);
+            var path = matches.Select(s => s.ExePath).FirstOrDefault(p => p is not null) ?? knownExePath;
+            var displayName = ProcessInfo.GetDisplayName(path, exeName);
 
-        var path = matches.Select(s => s.ExePath).FirstOrDefault(p => p is not null) ?? knownExePath;
-        var displayName = ProcessInfo.GetDisplayName(path, exeName);
+            if (matches.Count == 0)
+                return new VolumeChange(exeName, displayName, path, null);
 
-        if (matches.Count == 0)
-            return new VolumeChange(exeName, displayName, path, null);
-
-        var (volume, muted) = change(matches);
-        return new VolumeChange(exeName, displayName, path, volume, muted);
+            try
+            {
+                var (volume, muted) = change(matches);
+                return new VolumeChange(exeName, displayName, path, volume, muted);
+            }
+            catch (Exception) when (attempt == 0)
+            {
+                // A reused session may have ended since it was cached; look again and retry once.
+            }
+        }
     }
 
     private static void ForEachSession(List<SessionEntry> sessions, Action<SimpleAudioVolume> set)
@@ -101,9 +178,13 @@ public sealed class AudioSessionService : IDisposable
         }
     }
 
-    public void Dispose() => _enumerator.Dispose();
+    public void Dispose()
+    {
+        ReleaseAdjustSessions();
+        _enumerator.Dispose();
+    }
 
-    private sealed record SessionEntry(AudioSessionControl Control, string ExeName, string? ExePath);
+    private sealed record SessionEntry(AudioSessionControl Control, int Pid, string ExeName, string? ExePath);
 
     /// <summary>Owns the COM objects for one enumeration pass and releases them on dispose.</summary>
     private sealed class Snapshot : IDisposable
@@ -141,12 +222,12 @@ public sealed class AudioSessionService : IDisposable
                 for (int i = 0; i < sessions.Count; i++)
                 {
                     var control = sessions[i];
-                    if (!TryDescribe(control, out var exeName, out var exePath))
+                    if (!TryDescribe(control, out int pid, out var exeName, out var exePath))
                     {
                         snapshot.Skipped.Add(control);
                         continue;
                     }
-                    snapshot.Sessions.Add(new SessionEntry(control, exeName, exePath));
+                    snapshot.Sessions.Add(new SessionEntry(control, pid, exeName, exePath));
                 }
             }
         }
@@ -158,8 +239,9 @@ public sealed class AudioSessionService : IDisposable
         return snapshot;
     }
 
-    private static bool TryDescribe(AudioSessionControl control, out string exeName, out string? exePath)
+    private static bool TryDescribe(AudioSessionControl control, out int pid, out string exeName, out string? exePath)
     {
+        pid = 0;
         exeName = "";
         exePath = null;
         try
@@ -167,7 +249,10 @@ public sealed class AudioSessionService : IDisposable
             if (control.IsSystemSoundsSession || control.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateExpired)
                 return false;
 
-            exePath = ProcessInfo.GetExePath((int)control.GetProcessID);
+            pid = (int)control.GetProcessID;
+            // Protected processes (many anti-cheat games) can't be opened, but the session's own
+            // identifier still names the executable.
+            exePath = ProcessInfo.GetExePath(pid) ?? ProcessInfo.GetExePathFromSessionIdentifier(control.GetSessionIdentifier);
             if (exePath is null) return false;
             exeName = Path.GetFileName(exePath);
             return true;

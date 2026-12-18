@@ -22,10 +22,20 @@ public enum FlyoutPosition
     TopLeft,
 }
 
+/// <summary>When to play a short tick on a volume change.</summary>
+public enum FeedbackSound
+{
+    Off,
+    /// <summary>Only while an exclusive-fullscreen game is running, where no window can draw over it.</summary>
+    WhenFlyoutHidden,
+    Always,
+}
+
 public sealed class FlyoutSettings
 {
     public FlyoutMonitor Monitor { get; set; } = FlyoutMonitor.Primary;
     public FlyoutPosition Position { get; set; } = FlyoutPosition.BottomCenter;
+    public FeedbackSound Sound { get; set; } = FeedbackSound.Off;
 }
 
 public sealed class AppSettings
@@ -41,6 +51,9 @@ public sealed class AppSettings
     public bool LaunchMinimized { get; set; }
 
     public FlyoutSettings Flyout { get; set; } = new();
+
+    /// <summary>Record every shortcut press and flyout in log.txt, for tracking down problems.</summary>
+    public bool DetailedLogging { get; set; } = true;
 
     public List<Binding> Bindings { get; set; } = [];
 
@@ -68,6 +81,7 @@ public sealed class AppSettings
         Flyout ??= new FlyoutSettings();
         if (!Enum.IsDefined(Flyout.Monitor)) Flyout.Monitor = FlyoutMonitor.Primary;
         if (!Enum.IsDefined(Flyout.Position)) Flyout.Position = FlyoutPosition.BottomCenter;
+        if (!Enum.IsDefined(Flyout.Sound)) Flyout.Sound = FeedbackSound.Off;
 
         var seenIds = new HashSet<Guid>();
         var cleaned = new List<Binding>();

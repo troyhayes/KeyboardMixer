@@ -1,17 +1,38 @@
 using KeyboardMixer.Core;
 using System.Diagnostics;
+using KeyboardMixer.Core.Audio;
 using KeyboardMixer.Core.Hotkeys;
 using KeyboardMixer.Core.Processes;
 using KeyboardMixer.Views;
 
 namespace KeyboardMixer.Services;
 
-/// <summary>Turns hotkey presses into volume and mute changes and shows the result in the flyout.</summary>
+/// <summary>
+/// Turns hotkey presses into volume and mute changes and shows the result in the flyout.
+///
+/// Presses never pile up. Changes are applied one at a time, in order; volume presses for the same
+/// app that arrive while an earlier change is still being applied are combined into one step
+/// (three queued presses of 2% become one 6% change). Holding a key therefore lands exactly where
+/// the individual presses would have, with no backlog to play out after you let go.
+/// </summary>
 internal sealed class MixerController
 {
     private readonly SettingsService _settings;
     private readonly AudioWorker _audio;
     private readonly FlyoutWindow _flyout;
+
+    /// <summary>One queued change. Steps is the net number of volume presses (+up, -down); 0 for mute.</summary>
+    private sealed class PendingChange(Binding binding, string exeName, string? exePath, BindingAction action)
+    {
+        public Binding Binding { get; } = binding;
+        public string ExeName { get; } = exeName;
+        public string? ExePath { get; } = exePath;
+        public BindingAction Action { get; } = action;
+        public int Steps { get; set; }
+    }
+
+    private readonly List<PendingChange> _queue = [];
+    private bool _applying;
 
     public MixerController(SettingsService settings, HotkeyService hotkeys, AudioWorker audio, FlyoutWindow flyout)
     {
@@ -26,14 +47,33 @@ internal sealed class MixerController
         try
         {
             var binding = _settings.Current.Bindings.FirstOrDefault(b => b.Id == bindingId);
-            if (binding is null) return;
+            if (binding is null)
+            {
+                Log.Info($"Hotkey {action} for unknown binding {bindingId}");
+                return;
+            }
+            Log.Detail($"Hotkey {action} for {binding.Describe()}");
 
             string exeName;
             string? exePath;
             if (binding.Target == BindingTarget.FocusedApp)
             {
                 var foreground = ForegroundApp.Get();
-                if (foreground is null) return;
+                if (foreground is null)
+                {
+                    // The process couldn't be opened (common with anti-cheat games). Its audio
+                    // session still says which program it is.
+                    int pid = ForegroundApp.GetProcessId();
+                    foreground = await _audio.RunAsync(audio => audio.FindProcess(pid));
+                    if (foreground is null) Log.Info($"Couldn't identify the focused app (pid {pid})");
+                    else Log.Detail($"Identified focused pid {pid} as {foreground.ExeName} from its audio session");
+                }
+                if (foreground is null)
+                {
+                    // Say so instead of doing nothing, so a press never looks ignored.
+                    _flyout.ShowChange(new VolumeChange("", "Couldn't identify this app", null, null), action);
+                    return;
+                }
                 exeName = foreground.ExeName;
                 exePath = foreground.ExePath;
             }
@@ -43,24 +83,97 @@ internal sealed class MixerController
                 exePath = binding.ExePath;
             }
 
-            int step = _settings.Current.VolumeStep;
-            var change = await _audio.RunAsync(audio => action == BindingAction.ToggleMute
-                ? audio.ToggleMute(exeName, exePath)
-                : audio.StepVolume(exeName, exePath, step, up: action == BindingAction.VolumeUp));
-
-            // Remember where a bound app lives so its icon shows even when it isn't running.
-            if (binding.Target == BindingTarget.Application && change.ExePath is not null &&
-                !string.Equals(binding.ExePath, change.ExePath, StringComparison.OrdinalIgnoreCase))
-            {
-                binding.ExePath = change.ExePath;
-                _settings.Save();
-            }
-
-            _flyout.ShowChange(change);
+            Enqueue(binding, exeName, exePath, action);
         }
         catch (Exception ex)
         {
             Log.Error("Volume change failed", ex);
         }
+    }
+
+    private void Enqueue(Binding binding, string exeName, string? exePath, BindingAction action)
+    {
+        int direction = action switch
+        {
+            BindingAction.VolumeUp => 1,
+            BindingAction.VolumeDown => -1,
+            _ => 0,
+        };
+
+        // Fold a volume press into the last queued change if it's a volume change for the same app.
+        var last = _queue.Count > 0 ? _queue[^1] : null;
+        if (direction != 0 && last is not null && last.Action != BindingAction.ToggleMute &&
+            ExeName.Matches(last.ExeName, exeName))
+        {
+            last.Steps += direction;
+        }
+        else
+        {
+            _queue.Add(new PendingChange(binding, exeName, exePath, action) { Steps = direction });
+        }
+
+        if (!_applying) _ = ApplyQueueAsync();
+    }
+
+    private async Task ApplyQueueAsync()
+    {
+        _applying = true;
+        try
+        {
+            while (_queue.Count > 0)
+            {
+                var next = _queue[0];
+                _queue.RemoveAt(0);
+                try
+                {
+                    await ApplyAsync(next);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Volume change failed", ex);
+                }
+            }
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
+
+    private async Task ApplyAsync(PendingChange pending)
+    {
+        string exeName = pending.ExeName;
+        string? exePath = pending.ExePath;
+        VolumeChange change;
+        BindingAction shown;
+
+        if (pending.Action == BindingAction.ToggleMute)
+        {
+            change = await _audio.RunAsync(audio => audio.ToggleMute(exeName, exePath));
+            shown = BindingAction.ToggleMute;
+        }
+        else if (pending.Steps == 0)
+        {
+            return; // up and down presses cancelled out
+        }
+        else
+        {
+            int total = _settings.Current.VolumeStep * Math.Abs(pending.Steps);
+            bool up = pending.Steps > 0;
+            if (Math.Abs(pending.Steps) > 1) Log.Detail($"Combined {Math.Abs(pending.Steps)} presses into one {total}% step");
+            change = await _audio.RunAsync(audio => audio.StepVolume(exeName, exePath, total, up));
+            shown = up ? BindingAction.VolumeUp : BindingAction.VolumeDown;
+        }
+
+        // Remember where a bound app lives so its icon shows even when it isn't running.
+        var binding = pending.Binding;
+        if (binding.Target == BindingTarget.Application && change.ExePath is not null &&
+            !string.Equals(binding.ExePath, change.ExePath, StringComparison.OrdinalIgnoreCase))
+        {
+            binding.ExePath = change.ExePath;
+            _settings.Save();
+        }
+
+        _flyout.ShowChange(change, shown);
     }
 }
