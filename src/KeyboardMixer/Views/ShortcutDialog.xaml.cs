@@ -1,4 +1,5 @@
 using KeyboardMixer.Core;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KeyboardMixer.Core.Hotkeys;
@@ -37,7 +38,14 @@ public sealed partial class AppChoice : ObservableObject
 /// <summary>Add/edit a shortcut: choose modifier keys, the action keys and (for app shortcuts) the target app.</summary>
 public sealed partial class ShortcutDialog : ContentDialog
 {
+    /// <summary>How often the "apps playing audio" list is refreshed while the dialog is open.</summary>
+    private static readonly TimeSpan AppRefreshInterval = TimeSpan.FromSeconds(2);
+
     private readonly IReadOnlyList<Binding> _existing;
+    private readonly ObservableCollection<AppChoice> _choices = [];
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _refreshTimer;
+    private bool _refreshing;
+    private bool _refreshFailureLogged;
     private bool _suppressTextChanged;
 
     /// <summary>The action whose key is being recorded, or null when not recording.</summary>
@@ -74,7 +82,9 @@ public sealed partial class ShortcutDialog : ContentDialog
         else
         {
             SetExeText(working.ExeName ?? "");
-            Opened += async (_, _) => await LoadAppsAsync();
+            AppList.ItemsSource = _choices;
+            Opened += OnOpenedForApps;
+            Closed += (_, _) => _refreshTimer?.Stop();
         }
 
         Validate();
@@ -248,21 +258,67 @@ public sealed partial class ShortcutDialog : ContentDialog
         }
     }
 
-    private async Task LoadAppsAsync()
+    private async void OnOpenedForApps(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
-        LoadingRing.IsActive = true;
+        await RefreshAppsAsync(firstLoad: true);
+
+        // Keep the list current so you can leave the dialog open, start an app, and pick it.
+        _refreshTimer = DispatcherQueue.CreateTimer();
+        _refreshTimer.Interval = AppRefreshInterval;
+        _refreshTimer.IsRepeating = true;
+        _refreshTimer.Tick += async (_, _) => await RefreshAppsAsync(firstLoad: false);
+        _refreshTimer.Start();
+    }
+
+    /// <summary>
+    /// Updates the list in place: adds apps that started playing, removes ones whose audio went
+    /// away, and leaves the rest (and the scroll position) alone. The selected app is never
+    /// removed out from under you.
+    /// </summary>
+    private async Task RefreshAppsAsync(bool firstLoad)
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        if (firstLoad) LoadingRing.IsActive = true;
         try
         {
-            var apps = await App.Current.Audio.RunAsync(audio => audio.GetApps());
-            var choices = apps.Select(a => new AppChoice(a.ExeName, a.DisplayName, a.ExePath)).ToList();
-            AppList.ItemsSource = choices;
-            NoAppsText.Visibility = choices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            AppList.Visibility = choices.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            // Leave KeyboardMixer itself out: its tick sounds give it an audio session of its own.
+            string? ownExe = Path.GetFileName(Environment.ProcessPath);
+            var apps = (await App.Current.Audio.RunAsync(audio => audio.GetApps()))
+                .Where(a => !ExeName.Matches(a.ExeName, ownExe))
+                .ToList();
 
-            var current = choices.FirstOrDefault(c => ExeName.Matches(c.ExeName, Result.ExeName));
-            if (current is not null) AppList.SelectedItem = current;
+            var present = apps.Select(a => a.ExeName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            for (int i = _choices.Count - 1; i >= 0; i--)
+            {
+                if (!present.Contains(_choices[i].ExeName) && !ReferenceEquals(_choices[i], AppList.SelectedItem))
+                    _choices.RemoveAt(i);
+            }
 
-            foreach (var choice in choices)
+            var added = new List<AppChoice>();
+            foreach (var app in apps)
+            {
+                if (_choices.Any(c => string.Equals(c.ExeName, app.ExeName, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                var choice = new AppChoice(app.ExeName, app.DisplayName, app.ExePath);
+                int index = 0;
+                while (index < _choices.Count &&
+                       string.Compare(_choices[index].DisplayName, choice.DisplayName, StringComparison.CurrentCultureIgnoreCase) <= 0)
+                    index++;
+                _choices.Insert(index, choice);
+                added.Add(choice);
+            }
+
+            NoAppsText.Visibility = _choices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            AppList.Visibility = _choices.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+            if (firstLoad)
+            {
+                var current = _choices.FirstOrDefault(c => ExeName.Matches(c.ExeName, Result.ExeName));
+                if (current is not null) AppList.SelectedItem = current;
+            }
+
+            foreach (var choice in added)
             {
                 var icon = await App.Current.Icons.GetAsync(choice.ExePath);
                 if (icon is not null) choice.Icon = icon;
@@ -270,12 +326,18 @@ public sealed partial class ShortcutDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            Log.Error("Couldn't list audio apps", ex);
-            NoAppsText.Visibility = Visibility.Visible;
+            // The timer retries every couple of seconds; one log entry is enough.
+            if (!_refreshFailureLogged)
+            {
+                _refreshFailureLogged = true;
+                Log.Error("Couldn't list audio apps", ex);
+            }
+            if (_choices.Count == 0) NoAppsText.Visibility = Visibility.Visible;
         }
         finally
         {
             LoadingRing.IsActive = false;
+            _refreshing = false;
         }
     }
 
