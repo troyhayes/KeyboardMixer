@@ -3,6 +3,7 @@ using System.Diagnostics;
 using KeyboardMixer.Core.Audio;
 using KeyboardMixer.Core.Hotkeys;
 using KeyboardMixer.Core.Processes;
+using KeyboardMixer.Native;
 using KeyboardMixer.Views;
 
 namespace KeyboardMixer.Services;
@@ -20,6 +21,12 @@ internal sealed class MixerController
     private readonly SettingsService _settings;
     private readonly AudioWorker _audio;
     private readonly FlyoutWindow _flyout;
+    private readonly ForegroundTracker _focusHistory;
+
+    // The focused-app fallback's last pick, reused briefly so holding a key doesn't re-check
+    // every audio session on every auto-repeat.
+    private static readonly TimeSpan FallbackPickLifetime = TimeSpan.FromSeconds(1);
+    private (int FocusedPid, ProcessIdentity? Chosen, DateTime AtUtc)? _lastPick;
 
     /// <summary>One queued change. Steps is the net number of volume presses (+up, -down); 0 for mute.</summary>
     private sealed class PendingChange(Binding binding, string exeName, string? exePath, BindingAction action)
@@ -34,11 +41,12 @@ internal sealed class MixerController
     private readonly List<PendingChange> _queue = [];
     private bool _applying;
 
-    public MixerController(SettingsService settings, HotkeyService hotkeys, AudioWorker audio, FlyoutWindow flyout)
+    public MixerController(SettingsService settings, HotkeyService hotkeys, AudioWorker audio, FlyoutWindow flyout, ForegroundTracker focusHistory)
     {
         _settings = settings;
         _audio = audio;
         _flyout = flyout;
+        _focusHistory = focusHistory;
         hotkeys.Pressed += OnPressed;
     }
 
@@ -46,7 +54,7 @@ internal sealed class MixerController
     {
         try
         {
-            var binding = _settings.Current.Bindings.FirstOrDefault(b => b.Id == bindingId);
+            var binding = _settings.Current.AllShortcuts.FirstOrDefault(b => b.Id == bindingId);
             if (binding is null)
             {
                 Log.Info($"Hotkey {action} for unknown binding {bindingId}");
@@ -54,11 +62,19 @@ internal sealed class MixerController
             }
             Log.Detail($"Hotkey {action} for {binding.Describe()}");
 
+            if (binding.Target == BindingTarget.Microphone)
+            {
+                await ToggleMicrophoneAsync();
+                return;
+            }
+
             string exeName;
             string? exePath;
             if (binding.Target == BindingTarget.FocusedApp)
             {
                 var foreground = ForegroundApp.Get();
+                if (_settings.Current.FocusedAppFallback)
+                    foreground = await PickWithFallbackAsync(foreground) ?? foreground;
                 if (foreground is null)
                 {
                     // The process couldn't be opened (common with anti-cheat games). Its audio
@@ -89,6 +105,40 @@ internal sealed class MixerController
         {
             Log.Error("Volume change failed", ex);
         }
+    }
+
+    /// <summary>
+    /// The focused app if it's playing audio, otherwise the most recently focused app that is
+    /// (see AudioSessionService.PickAudioApp for the exact order). Null when no candidate has audio.
+    /// </summary>
+    private async Task<ProcessIdentity?> PickWithFallbackAsync(ProcessIdentity? focused)
+    {
+        int focusedPid = focused?.Pid ?? ForegroundApp.GetProcessId();
+        var now = DateTime.UtcNow;
+        if (_lastPick is { } last && last.FocusedPid == focusedPid && now - last.AtUtc < FallbackPickLifetime)
+            return last.Chosen;
+
+        var candidates = new List<AudioCandidate> { new(focusedPid, focused?.ExeName) };
+        candidates.AddRange(_focusHistory.Recent.Where(c =>
+            !(c.ExeName is not null ? ExeName.Matches(c.ExeName, focused?.ExeName) : c.Pid == focusedPid)));
+
+        var chosen = await _audio.RunAsync(audio => audio.PickAudioApp(candidates));
+        if (chosen is not null && !ExeName.Matches(chosen.ExeName, focused?.ExeName))
+            Log.Detail($"Focused app {focused?.ExeName ?? $"pid {focusedPid}"} isn't playing audio; using {chosen.ExeName}");
+
+        _lastPick = (focusedPid, chosen, now);
+        return chosen;
+    }
+
+    /// <summary>No flyout for the microphone: the sound is the feedback.</summary>
+    private async Task ToggleMicrophoneAsync()
+    {
+        bool all = _settings.Current.Microphone.Scope == Core.Settings.MicrophoneScope.AllMicrophones;
+        var change = await _audio.RunAsync(audio => audio.ToggleMicrophoneMute(all));
+        Log.Detail(change.DeviceCount == 0
+            ? "Microphone shortcut: no microphone found"
+            : $"Microphone {(change.IsMuted ? "muted" : "unmuted")} ({change.DeviceCount} device(s))");
+        TickSound.PlayMicrophone(change);
     }
 
     private void Enqueue(Binding binding, string exeName, string? exePath, BindingAction action)

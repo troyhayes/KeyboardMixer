@@ -36,6 +36,7 @@ internal static unsafe partial class Win32
 
     // Hotkeys
     public const int ERROR_HOTKEY_ALREADY_REGISTERED = 1409;
+    public const uint MOD_NOREPEAT = 0x4000;
 
     // Tray icon
     public const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
@@ -118,6 +119,50 @@ internal static unsafe partial class Win32
         public RECT rcWork;
         public uint dwFlags;
     }
+
+    // WinEvent hook (foreground changes, for the focused-app fallback)
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    public const uint WINEVENT_OUTOFCONTEXT = 0x0000, WINEVENT_SKIPOWNPROCESS = 0x0002;
+
+    [LibraryImport("user32.dll")]
+    public static partial nint SetWinEventHook(uint eventMin, uint eventMax, nint module,
+        delegate* unmanaged[Stdcall]<nint, uint, nint, int, int, uint, uint, void> proc, uint processId, uint threadId, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWinEvent(nint hook);
+
+    // Low-level keyboard hook (only used while recording a shortcut key)
+    public const int WH_KEYBOARD_LL = 13;
+    public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
+    public const uint LLKHF_INJECTED = 0x10;
+    public const uint KEYEVENTF_KEYUP = 0x0002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public nuint dwExtraInfo;
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial nint SetWindowsHookExW(int idHook, delegate* unmanaged[Stdcall]<int, nint, nint, nint> proc, nint module, uint threadId);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWindowsHookEx(nint hook);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    public static partial short GetAsyncKeyState(int vk);
+
+    [LibraryImport("user32.dll")]
+    public static partial void keybd_event(byte vk, byte scan, uint flags, nuint extraInfo);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

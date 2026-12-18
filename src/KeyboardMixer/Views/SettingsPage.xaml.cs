@@ -83,6 +83,19 @@ public sealed partial class SettingsPage : Page
             ViewModel.Replace(dialog.Result);
     }
 
+    private async void OnEditMicrophoneClick(object sender, RoutedEventArgs e)
+    {
+        var current = ViewModel.Microphone.Model;
+        var dialog = new ShortcutDialog(current.Clone(), ViewModel.AllBindings, isNew: current.MuteKey == 0) { XamlRoot = XamlRoot };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        // Setting a key for the first time switches the shortcut on.
+        if (current.MuteKey == 0) dialog.Result.Enabled = true;
+        ViewModel.ReplaceMicrophone(dialog.Result);
+    }
+
+    private void OnClearMicrophoneClick(object sender, RoutedEventArgs e) => ViewModel.ClearMicrophone();
+
     private async void OnDeleteClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not BindingItemViewModel item) return;

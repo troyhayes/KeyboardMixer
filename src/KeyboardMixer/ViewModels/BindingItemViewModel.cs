@@ -24,12 +24,20 @@ public sealed partial class BindingItemViewModel : ObservableObject
 
     public string Title => Model.Describe();
 
-    public string Subtitle => Model.Target == BindingTarget.FocusedApp
-        ? "Changes the volume of the app you're currently using."
-        : Model.ExeName ?? "";
+    public string Subtitle => Model.Target switch
+    {
+        BindingTarget.FocusedApp => "Changes the volume of the app you're currently using.",
+        BindingTarget.Microphone => Model.MuteKey == 0
+            ? "No shortcut yet. Set one to mute and unmute your microphone from anywhere."
+            : "Mutes and unmutes your microphone. A rising or falling tone tells you which.",
+        _ => Model.ExeName ?? "",
+    };
+
+    /// <summary>For the microphone shortcut: whether a key has been chosen, so it can be switched on.</summary>
+    public bool HasKey => Model.GetKeys().Any();
 
     /// <summary>Key chips: the modifiers, then "Volume" for the media keys or the custom keys, e.g. "F10 / F9 / F11".</summary>
-    public IReadOnlyList<string> Keys => [.. Model.Modifiers.ToKeyNames(), ActionKeysChip];
+    public IReadOnlyList<string> Keys => HasKey ? [.. Model.Modifiers.ToKeyNames(), ActionKeysChip] : ["Not set"];
 
     public string KeysDescription => Model.DescribeKeys();
 

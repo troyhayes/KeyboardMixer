@@ -9,6 +9,9 @@ public enum BindingTarget
 
     /// <summary>A specific application, identified by its executable name.</summary>
     Application,
+
+    /// <summary>The microphone mute shortcut. Only <see cref="Binding.MuteKey"/> is used.</summary>
+    Microphone,
 }
 
 /// <summary>What a shortcut key does to the target app's audio.</summary>
@@ -54,13 +57,26 @@ public sealed class Binding
 
     public Binding Clone() => (Binding)MemberwiseClone();
 
-    public string Describe() => Target == BindingTarget.FocusedApp
-        ? "Focused app"
-        : DisplayName ?? ExeName ?? "Unknown app";
+    /// <summary>The microphone mute shortcut, off and with no key until the user sets one.</summary>
+    public static Binding CreateMicrophone() => new()
+    {
+        Target = BindingTarget.Microphone,
+        UpKey = 0,
+        DownKey = 0,
+        MuteKey = 0,
+        Enabled = false,
+    };
+
+    public string Describe() => Target switch
+    {
+        BindingTarget.FocusedApp => "Focused app",
+        BindingTarget.Microphone => "Microphone mute",
+        _ => DisplayName ?? ExeName ?? "Unknown app",
+    };
 
     /// <summary>True when the keys are the keyboard's own volume keys.</summary>
     [JsonIgnore]
-    public bool UsesMediaKeys =>
+    public bool UsesMediaKeys => Target != BindingTarget.Microphone &&
         UpKey == VirtualKeys.VolumeUp && DownKey == VirtualKeys.VolumeDown && MuteKey is VirtualKeys.VolumeMute or 0;
 
     public void ResetKeys()
@@ -90,6 +106,11 @@ public sealed class Binding
     /// <summary>The keys this binding registers, skipping an unset mute key.</summary>
     public IEnumerable<(BindingAction Action, int Key)> GetKeys()
     {
+        if (Target == BindingTarget.Microphone)
+        {
+            if (MuteKey != 0) yield return (BindingAction.ToggleMute, MuteKey);
+            yield break;
+        }
         yield return (BindingAction.VolumeUp, UpKey);
         yield return (BindingAction.VolumeDown, DownKey);
         if (MuteKey != 0) yield return (BindingAction.ToggleMute, MuteKey);
@@ -99,6 +120,8 @@ public sealed class Binding
     public string DescribeKeys()
     {
         string prefix = Modifiers == HotkeyModifiers.None ? "" : Modifiers.ToDisplayString() + " + ";
+        if (Target == BindingTarget.Microphone)
+            return MuteKey == 0 ? "Not set" : prefix + VirtualKeys.GetName(MuteKey);
         if (UsesMediaKeys)
             return prefix + (MuteKey == 0 ? "Volume Up or Down" : "Volume Up, Volume Down or Mute");
 

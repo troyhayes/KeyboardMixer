@@ -103,6 +103,18 @@ public sealed partial class GeneralViewModel : ObservableObject
         set => Update(value >= 0 && value != SoundIndex, () => _settings.Current.Flyout.Sound = (FeedbackSound)value);
     }
 
+    public bool FocusedAppFallback
+    {
+        get => _settings.Current.FocusedAppFallback;
+        set => Update(_settings.Current.FocusedAppFallback != value, () => _settings.Current.FocusedAppFallback = value);
+    }
+
+    public bool AlwaysShowAllApps
+    {
+        get => _settings.Current.Flyout.AlwaysShowAllApps;
+        set => Update(_settings.Current.Flyout.AlwaysShowAllApps != value, () => _settings.Current.Flyout.AlwaysShowAllApps = value);
+    }
+
     public bool DetailedLogging
     {
         get => _settings.Current.DetailedLogging;

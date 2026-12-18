@@ -25,6 +25,14 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void NewOptions_AreOffByDefault()
+    {
+        var s = AppSettings.CreateDefault();
+        Assert.False(s.FocusedAppFallback);
+        Assert.False(s.Flyout.AlwaysShowAllApps);
+    }
+
+    [Fact]
     public void TickSound_IsOffByDefault_AndBadValuesReset()
     {
         Assert.Equal(FeedbackSound.Off, AppSettings.CreateDefault().Flyout.Sound);

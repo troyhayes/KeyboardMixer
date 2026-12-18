@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using KeyboardMixer.Core;
+using KeyboardMixer.Core.Audio;
 using KeyboardMixer.Core.Hotkeys;
 using static KeyboardMixer.Native.Win32;
 
@@ -12,6 +13,9 @@ namespace KeyboardMixer.Services;
 /// - The tick gets louder or quieter with the app's new volume, so you can hear roughly where it is.
 /// - Reaching 0% or 100% plays a different two-note sound (falling at 0%, rising at 100%) so the
 ///   limits are obvious. A press that changes nothing (no audio, unknown app) plays the 0% sound.
+/// - The microphone shortcut has its own lower, longer sounds: falling for muted, rising for
+///   unmuted, and a single low note when there's no microphone. These always play: they're the
+///   only feedback the microphone shortcut gives.
 ///
 /// Sounds are generated on first use into unmanaged memory (PlaySound with SND_ASYNC reads the
 /// buffer after the call returns, so it must never move or be freed) and cached for the life of
@@ -26,7 +30,9 @@ internal static class TickSound
     private const double LoudestDb = -10;
     private const double ZeroLimitDb = -20; // 0% must still be audible
 
-    private enum Kind { Up, Down, Mute, AtZero, AtMax }
+    private const double MicrophoneDb = -14;
+
+    private enum Kind { Up, Down, Mute, AtZero, AtMax, MicMuted, MicUnmuted, NoMicrophone }
 
     private static readonly Dictionary<(Kind, int), nint> s_cache = [];
 
@@ -60,8 +66,55 @@ internal static class TickSound
         }
     }
 
+    /// <summary>
+    /// Plays 20 ms of silence and waits for it. Windows only creates an app's audio session the
+    /// first time it plays something; this makes KeyboardMixer's exist so its volume can be reset.
+    /// </summary>
+    public static void PlaySilenceAndWait()
+    {
+        const int samples = SampleRate / 50;
+        int dataBytes = samples * sizeof(short);
+        using var stream = new MemoryStream(44 + dataBytes);
+        using (var w = new BinaryWriter(stream, System.Text.Encoding.ASCII, leaveOpen: true))
+        {
+            w.Write("RIFF"u8); w.Write(36 + dataBytes); w.Write("WAVE"u8);
+            w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+            w.Write(SampleRate); w.Write(SampleRate * sizeof(short)); w.Write((short)sizeof(short)); w.Write((short)16);
+            w.Write("data"u8); w.Write(dataBytes);
+            w.Write(new byte[dataBytes]);
+        }
+        var bytes = stream.ToArray();
+        nint buffer = Marshal.AllocHGlobal(bytes.Length);
+        try
+        {
+            Marshal.Copy(bytes, 0, buffer, bytes.Length);
+            PlaySound(buffer, 0, SND_MEMORY | SND_NODEFAULT); // synchronous, so the buffer can be freed after
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    /// <summary>Plays the microphone shortcut's sound for the new state.</summary>
+    public static void PlayMicrophone(MicrophoneChange change)
+    {
+        var kind = change.DeviceCount == 0 ? Kind.NoMicrophone : change.IsMuted ? Kind.MicMuted : Kind.MicUnmuted;
+        try
+        {
+            if (!s_cache.TryGetValue((kind, 0), out nint sound))
+                s_cache[(kind, 0)] = sound = Build(kind, 0);
+            PlaySound(sound, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't play the microphone sound", ex);
+        }
+    }
+
     private static double Amplitude(Kind kind, int level)
     {
+        if (kind is Kind.MicMuted or Kind.MicUnmuted or Kind.NoMicrophone) return Math.Pow(10, MicrophoneDb / 20);
         double db = kind == Kind.AtZero
             ? ZeroLimitDb
             : QuietestDb + (LoudestDb - QuietestDb) * Math.Max(level, 1) / 100.0;
@@ -78,12 +131,16 @@ internal static class TickSound
             Kind.Down => [(1175, 0.035)],
             Kind.Mute => [(990, 0.035), (990, 0.035)],
             Kind.AtMax => [(1760, 0.045), (2637, 0.07)],
+            Kind.MicMuted => [(659, 0.08), (440, 0.11)],
+            Kind.MicUnmuted => [(440, 0.08), (659, 0.11)],
+            Kind.NoMicrophone => [(294, 0.16)],
             _ => [(880, 0.045), (587, 0.07)], // AtZero
         };
         const double gapSeconds = 0.03;
         double amplitude = Amplitude(kind, level);
         // Longer notes decay more slowly so the limit sounds ring a little.
         bool isLimit = kind is Kind.AtMax or Kind.AtZero;
+        bool isMic = kind is Kind.MicMuted or Kind.MicUnmuted or Kind.NoMicrophone;
 
         var samples = new List<short>();
         for (int n = 0; n < notes.Length; n++)
@@ -91,7 +148,7 @@ internal static class TickSound
             if (n > 0) samples.AddRange(new short[(int)(SampleRate * gapSeconds)]);
             var (hz, seconds) = notes[n];
             int count = (int)(SampleRate * seconds);
-            double decayTime = isLimit ? 0.018 : 0.008;
+            double decayTime = isMic ? 0.06 : isLimit ? 0.018 : 0.008;
             for (int i = 0; i < count; i++)
             {
                 double t = (double)i / SampleRate;

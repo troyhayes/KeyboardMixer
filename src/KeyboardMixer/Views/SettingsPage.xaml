@@ -119,6 +119,15 @@
                 </StackPanel>
             </controls:SettingsCard>
 
+            <controls:SettingsCard
+                Description="If the app you're using isn't playing audio (like the desktop or File Explorer), change the last app you used that is, such as your browser."
+                Header="Fall back to the last app playing audio">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE81C;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind General.FocusedAppFallback, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
             <Grid Margin="0,0,0,0">
                 <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="Specific apps" />
                 <Button
@@ -174,37 +183,119 @@
 
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="Volume flyout" />
 
-            <controls:SettingsExpander
-                Description="The indicator that appears while you change an app's volume."
-                Header="Flyout position"
-                IsExpanded="True">
-                <controls:SettingsExpander.HeaderIcon>
+            <controls:SettingsCard
+                Description="Which screen the volume flyout appears on."
+                Header="Monitor">
+                <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE7F4;" />
-                </controls:SettingsExpander.HeaderIcon>
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox
+                    MinWidth="260"
+                    ItemsSource="{x:Bind General.MonitorOptions}"
+                    SelectedIndex="{x:Bind General.MonitorIndex, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
+            <controls:SettingsCard
+                Description="Where on that screen the flyout appears."
+                Header="Position on screen">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE81D;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox
+                    MinWidth="260"
+                    ItemsSource="{x:Bind General.PositionOptions}"
+                    SelectedIndex="{x:Bind General.PositionIndex, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
+            <controls:SettingsCard
+                Description="Open the flyout with every app playing audio already listed, so you can mix them without clicking the arrow."
+                Header="Always show all apps">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE9E9;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind General.AlwaysShowAllApps, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
+            <controls:SettingsCard
+                Description="A short tick on each shortcut press. Games in exclusive fullscreen hide every window, including the flyout."
+                Header="Tick sound">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8D6;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox
+                    MinWidth="260"
+                    ItemsSource="{x:Bind General.SoundOptions}"
+                    SelectedIndex="{x:Bind General.SoundIndex, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
+            <controls:SettingsCard
+                Description="Show the flyout with your current settings."
+                Header="Preview">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE768;" />
+                </controls:SettingsCard.HeaderIcon>
                 <Button Command="{x:Bind General.PreviewFlyoutCommand}" Content="Preview" />
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard Header="Monitor">
-                        <ComboBox
-                            MinWidth="260"
-                            ItemsSource="{x:Bind General.MonitorOptions}"
-                            SelectedIndex="{x:Bind General.MonitorIndex, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard Header="Position on screen">
-                        <ComboBox
-                            MinWidth="260"
-                            ItemsSource="{x:Bind General.PositionOptions}"
-                            SelectedIndex="{x:Bind General.PositionIndex, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard
-                        Description="A short tick on each change. Games in exclusive fullscreen hide every window, including this flyout."
-                        Header="Tick sound">
-                        <ComboBox
-                            MinWidth="260"
-                            ItemsSource="{x:Bind General.SoundOptions}"
-                            SelectedIndex="{x:Bind General.SoundIndex, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
+            </controls:SettingsCard>
+
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="Microphone" />
+
+            <controls:SettingsCard Description="{x:Bind ViewModel.Microphone.Subtitle, Mode=OneWay}" Header="Mute shortcut">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE720;" />
+                </controls:SettingsCard.HeaderIcon>
+                <StackPanel
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <FontIcon
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Glyph="&#xE7BA;"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.Microphone.Error, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.Microphone.HasError, Mode=OneWay}" />
+                    <ItemsControl
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="{x:Bind ViewModel.Microphone.KeysDescription, Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.Microphone.KeysDescription, Mode=OneWay}"
+                        ItemTemplate="{StaticResource KeyChipTemplate}"
+                        ItemsPanel="{StaticResource KeyChipPanel}"
+                        ItemsSource="{x:Bind ViewModel.Microphone.Keys, Mode=OneWay}" />
+                    <ToggleSwitch
+                        MinWidth="0"
+                        Margin="12,0,-8,0"
+                        AutomationProperties.Name="Enabled"
+                        IsEnabled="{x:Bind ViewModel.Microphone.HasKey, Mode=OneWay}"
+                        IsOn="{x:Bind ViewModel.Microphone.Enabled, Mode=TwoWay}"
+                        OffContent=""
+                        OnContent="" />
+                    <Button
+                        AutomationProperties.Name="Edit microphone shortcut"
+                        Click="OnEditMicrophoneClick"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Edit">
+                        <FontIcon FontSize="16" Glyph="&#xE70F;" />
+                    </Button>
+                    <Button
+                        AutomationProperties.Name="Remove microphone shortcut"
+                        Click="OnClearMicrophoneClick"
+                        IsEnabled="{x:Bind ViewModel.Microphone.HasKey, Mode=OneWay}"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Remove">
+                        <FontIcon FontSize="16" Glyph="&#xE74D;" />
+                    </Button>
+                </StackPanel>
+            </controls:SettingsCard>
+
+            <controls:SettingsCard
+                Description="The default microphone is the one set as default in Windows sound settings (including the default for calls, if different)."
+                Header="Microphones to mute">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE71D;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox
+                    MinWidth="260"
+                    ItemsSource="{x:Bind ViewModel.MicrophoneScopeOptions}"
+                    SelectedIndex="{x:Bind ViewModel.MicrophoneScopeIndex, Mode=TwoWay}" />
+            </controls:SettingsCard>
 
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="Startup" />
 
@@ -228,29 +319,39 @@
 
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="About" />
 
-            <controls:SettingsExpander Description="{x:Bind Version}" Header="KeyboardMixer">
-                <controls:SettingsExpander.HeaderIcon>
+            <controls:SettingsCard Description="{x:Bind Version}" Header="KeyboardMixer">
+                <controls:SettingsCard.HeaderIcon>
                     <ImageIcon Source="ms-appx:///Assets/icon.ico" />
-                </controls:SettingsExpander.HeaderIcon>
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard Description="{x:Bind SettingsPath}" Header="Settings file">
-                        <Button Click="OnOpenSettingsFolderClick" Content="Open folder" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard
-                        Description="Record every shortcut press and flyout in log.txt (next to the settings file), to help track down problems."
-                        Header="Detailed logging">
-                        <ToggleSwitch IsOn="{x:Bind General.DetailedLogging, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard
-                        Click="OnSourceClick"
-                        Header="Source code and releases"
-                        IsClickEnabled="True">
-                        <controls:SettingsCard.ActionIcon>
-                            <FontIcon Glyph="&#xE8A7;" />
-                        </controls:SettingsCard.ActionIcon>
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
+
+            <controls:SettingsCard Description="{x:Bind SettingsPath}" Header="Settings file">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B7;" />
+                </controls:SettingsCard.HeaderIcon>
+                <Button Click="OnOpenSettingsFolderClick" Content="Open folder" />
+            </controls:SettingsCard>
+
+            <controls:SettingsCard
+                Description="Record every shortcut press and flyout in log.txt (next to the settings file), to help track down problems."
+                Header="Detailed logging">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE9D9;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind General.DetailedLogging, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
+            <controls:SettingsCard
+                Click="OnSourceClick"
+                Header="Source code and releases"
+                IsClickEnabled="True">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE943;" />
+                </controls:SettingsCard.HeaderIcon>
+                <controls:SettingsCard.ActionIcon>
+                    <FontIcon Glyph="&#xE8A7;" />
+                </controls:SettingsCard.ActionIcon>
+            </controls:SettingsCard>
         </StackPanel>
     </ScrollViewer>
 </Page>

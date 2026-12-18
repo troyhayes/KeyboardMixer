@@ -4,7 +4,13 @@ using NAudio.CoreAudioApi;
 namespace KeyboardMixer.Core.Audio;
 
 /// <summary>An application with one or more audio sessions.</summary>
-public sealed record AudioApp(string ExeName, string DisplayName, string? ExePath, int VolumePercent, int SessionCount);
+public sealed record AudioApp(string ExeName, string DisplayName, string? ExePath, int VolumePercent, int SessionCount, bool IsMuted = false);
+
+/// <summary>An app the focused-app shortcut might control: its exe name, or just its process id when the name isn't known.</summary>
+public sealed record AudioCandidate(int Pid, string? ExeName);
+
+/// <summary>Result of a microphone mute toggle. <see cref="DeviceCount"/> is 0 when there's no microphone.</summary>
+public sealed record MicrophoneChange(bool IsMuted, int DeviceCount);
 
 /// <summary>Result of a volume step or mute toggle. <see cref="VolumePercent"/> is null when the app has no audio sessions.</summary>
 public sealed record VolumeChange(string ExeName, string DisplayName, string? ExePath, int? VolumePercent, bool IsMuted = false);
@@ -44,7 +50,8 @@ public sealed class AudioSessionService : IDisposable
                     ProcessInfo.GetDisplayName(path, first.ExeName),
                     path,
                     VolumeMath.ToPercent(first.Control.SimpleAudioVolume.Volume),
-                    g.Count());
+                    g.Count(),
+                    first.Control.SimpleAudioVolume.Mute);
             })
             .OrderBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -125,6 +132,121 @@ public sealed class AudioSessionService : IDisposable
             _cachedAtUtc = now;
         }
         return _cachedMatches;
+    }
+
+    /// <summary>
+    /// Mutes or unmutes microphones (whole recording devices, not app sessions).
+    /// With <paramref name="allDevices"/> false, it acts on the default recording device and the
+    /// default communications device (usually the same one). The new state is "muted" unless every
+    /// affected microphone is already muted, so a mixed state always resolves to muted first.
+    /// </summary>
+    public MicrophoneChange ToggleMicrophoneMute(bool allDevices)
+    {
+        var devices = new List<MMDevice>();
+        try
+        {
+            if (allDevices)
+            {
+                devices.AddRange(_enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active));
+            }
+            else
+            {
+                foreach (var role in new[] { Role.Console, Role.Communications })
+                {
+                    try
+                    {
+                        var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, role);
+                        if (devices.Any(d => d.ID == device.ID)) device.Dispose();
+                        else devices.Add(device);
+                    }
+                    catch (Exception)
+                    {
+                        // No default device for this role (no microphone at all).
+                    }
+                }
+            }
+
+            if (devices.Count == 0) return new MicrophoneChange(false, 0);
+
+            bool mute = !devices.All(d => d.AudioEndpointVolume.Mute);
+            foreach (var device in devices)
+            {
+                try
+                {
+                    device.AudioEndpointVolume.Mute = mute;
+                }
+                catch (Exception)
+                {
+                    // The device went away mid-change; the rest still apply.
+                }
+            }
+            return new MicrophoneChange(mute, devices.Count);
+        }
+        finally
+        {
+            foreach (var d in devices) d.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Puts KeyboardMixer's own audio back to full volume and unmuted. Windows remembers each
+    /// app's level, so a level set before KeyboardMixer excluded itself would otherwise stick.
+    /// </summary>
+    public void ResetOwnVolume()
+    {
+        int ownPid = Environment.ProcessId;
+        foreach (var device in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+        {
+            using (device)
+            {
+                SessionCollection sessions;
+                try { sessions = device.AudioSessionManager.Sessions; }
+                catch (Exception) { continue; }
+
+                for (int i = 0; i < sessions.Count; i++)
+                {
+                    using var control = sessions[i];
+                    try
+                    {
+                        if (control.GetProcessID != ownPid) continue;
+                        if (control.SimpleAudioVolume.Volume < 1f) control.SimpleAudioVolume.Volume = 1f;
+                        if (control.SimpleAudioVolume.Mute) control.SimpleAudioVolume.Mute = false;
+                    }
+                    catch (Exception)
+                    {
+                        // Session went away; nothing to reset.
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Picks which app the focused-app shortcut should control. <paramref name="candidates"/>
+    /// starts with the focused app, then recently focused apps, most recent first. The first one
+    /// actively playing audio wins; if none is, the first one with any audio session (paused or
+    /// idle). Null when none of them has audio.
+    /// </summary>
+    public ProcessIdentity? PickAudioApp(IReadOnlyList<AudioCandidate> candidates)
+    {
+        using var snapshot = TakeSnapshot();
+        foreach (bool activeOnly in new[] { true, false })
+        {
+            foreach (var candidate in candidates)
+            {
+                var match = snapshot.Sessions.FirstOrDefault(s =>
+                    (candidate.ExeName is not null ? ExeName.Matches(s.ExeName, candidate.ExeName) : s.Pid == candidate.Pid) &&
+                    (!activeOnly || IsActive(s)));
+                if (match is not null) return new ProcessIdentity(match.Pid, match.ExeName, match.ExePath);
+            }
+        }
+        return null;
+    }
+
+    private static bool IsActive(SessionEntry session)
+    {
+        try { return session.Control.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive; }
+        catch (Exception) { return false; }
     }
 
     /// <summary>
@@ -222,7 +344,9 @@ public sealed class AudioSessionService : IDisposable
                 for (int i = 0; i < sessions.Count; i++)
                 {
                     var control = sessions[i];
-                    if (!TryDescribe(control, out int pid, out var exeName, out var exePath))
+                    // KeyboardMixer never mixes itself: its own tick sounds would get quieter or
+                    // muted along with whatever it was "controlling".
+                    if (!TryDescribe(control, out int pid, out var exeName, out var exePath) || pid == Environment.ProcessId)
                     {
                         snapshot.Skipped.Add(control);
                         continue;

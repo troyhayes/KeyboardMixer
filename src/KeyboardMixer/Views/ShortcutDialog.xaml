@@ -13,6 +13,7 @@
         <StackPanel Spacing="8">
             <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Keys" />
             <TextBlock
+                x:Name="KeysHint"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="Pick the keys to hold, then the key to press for each action. Click a key to change it."
                 TextWrapping="Wrap" />
@@ -55,7 +56,10 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock VerticalAlignment="Center" Text="Volume up" />
+                <TextBlock
+                    x:Name="UpLabel"
+                    VerticalAlignment="Center"
+                    Text="Volume up" />
                 <Button
                     x:Name="UpKeyButton"
                     Grid.Column="1"
@@ -65,6 +69,7 @@
                     LostFocus="OnKeyButtonLostFocus"
                     Tag="VolumeUp" />
                 <TextBlock
+                    x:Name="DownLabel"
                     Grid.Row="1"
                     VerticalAlignment="Center"
                     Text="Volume down" />
@@ -78,6 +83,7 @@
                     LostFocus="OnKeyButtonLostFocus"
                     Tag="VolumeDown" />
                 <TextBlock
+                    x:Name="MuteLabel"
                     Grid.Row="2"
                     VerticalAlignment="Center"
                     Text="Mute" />

@@ -94,7 +94,9 @@ internal sealed class HotkeyService : IDisposable
         int id = _nextId++;
         if (_nextId > 0xBFFF) _nextId = 1; // application hotkey ids must be in 0x0000-0xBFFF
 
-        if (RegisterHotKey(_host.Handle, id, (uint)binding.Modifiers, vk))
+        // A toggle mustn't fire again on key auto-repeat, or holding the key would flip it back and forth.
+        uint modifiers = (uint)binding.Modifiers | (binding.Target == BindingTarget.Microphone ? MOD_NOREPEAT : 0);
+        if (RegisterHotKey(_host.Handle, id, modifiers, vk))
         {
             _registered[id] = (binding.Id, action);
             error = 0;

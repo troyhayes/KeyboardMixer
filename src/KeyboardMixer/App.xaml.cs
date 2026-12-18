@@ -53,6 +53,7 @@ public partial class App : Application
     internal IconCache Icons { get; } = new();
     internal FlyoutWindow Flyout { get; private set; } = null!;
     internal MixerController Mixer { get; private set; } = null!;
+    internal ForegroundTracker FocusHistory { get; } = new();
 
     public static string IconPath => Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico");
 
@@ -66,14 +67,23 @@ public partial class App : Application
         Log.DetailedEnabled = Settings.Current.DetailedLogging;
         Settings.Changed += (_, _) => Log.DetailedEnabled = Settings.Current.DetailedLogging;
         Audio = new AudioWorker();
+        // KeyboardMixer doesn't control its own volume; undo any level set on it before that rule.
+        _ = Audio.RunAsync(audio =>
+        {
+            TickSound.PlaySilenceAndWait();
+            audio.ResetOwnVolume();
+            return 0;
+        });
         Flyout = new FlyoutWindow();
 
         _host = new NativeHostWindow();
         Hotkeys = new HotkeyService(_host);
-        Hotkeys.Apply(Settings.Current.Bindings);
-        Settings.Changed += (_, _) => Hotkeys.Apply(Settings.Current.Bindings);
+        Hotkeys.Apply(Settings.Current.AllShortcuts);
+        Settings.Changed += (_, _) => Hotkeys.Apply(Settings.Current.AllShortcuts);
 
-        Mixer = new MixerController(Settings, Hotkeys, Audio, Flyout);
+        FocusHistory.SetEnabled(Settings.Current.FocusedAppFallback);
+        Settings.Changed += (_, _) => FocusHistory.SetEnabled(Settings.Current.FocusedAppFallback);
+        Mixer = new MixerController(Settings, Hotkeys, Audio, Flyout, FocusHistory);
 
         _tray = new TrayIcon(_host, IconPath, "KeyboardMixer");
         _tray.LeftClick += ShowMainWindow;
@@ -132,6 +142,7 @@ public partial class App : Application
         _mainWindow?.Close();
         Flyout.Close();
         Hotkeys.Dispose();
+        FocusHistory.Dispose();
         _tray.Dispose();
         _host.Dispose();
         Audio.Dispose();

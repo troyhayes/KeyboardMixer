@@ -14,11 +14,33 @@ public sealed partial class ShortcutsViewModel : ObservableObject
     public ShortcutsViewModel()
     {
         Focused = CreateItem(_settings.Current.FocusedAppBinding);
+        Microphone = CreateItem(_settings.Current.Microphone.Shortcut);
         Reload();
     }
 
     [ObservableProperty]
     private BindingItemViewModel _focused;
+
+    [ObservableProperty]
+    private BindingItemViewModel _microphone;
+
+    public IReadOnlyList<string> MicrophoneScopeOptions { get; } =
+    [
+        "The default microphone",
+        "All microphones",
+    ];
+
+    public int MicrophoneScopeIndex
+    {
+        get => (int)_settings.Current.Microphone.Scope;
+        set
+        {
+            if (value < 0 || value == MicrophoneScopeIndex) return;
+            _settings.Current.Microphone.Scope = (Core.Settings.MicrophoneScope)value;
+            Save();
+            OnPropertyChanged();
+        }
+    }
 
     public ObservableCollection<BindingItemViewModel> Apps { get; } = [];
 
@@ -26,7 +48,8 @@ public sealed partial class ShortcutsViewModel : ObservableObject
 
     public bool IsPaused => _hotkeys.IsPaused;
 
-    internal IReadOnlyList<Binding> AllBindings => _settings.Current.Bindings;
+    /// <summary>Every shortcut, for conflict checks: app shortcuts and the microphone one.</summary>
+    internal IReadOnlyList<Binding> AllBindings => _settings.Current.AllShortcuts.ToList();
 
     /// <summary>Subscribe while the page is visible.</summary>
     public void Attach() => _hotkeys.StateChanged += OnHotkeyStateChanged;
@@ -54,6 +77,21 @@ public sealed partial class ShortcutsViewModel : ObservableObject
         Reload();
     }
 
+    internal void ReplaceMicrophone(Binding binding)
+    {
+        _settings.Current.Microphone.Shortcut = binding;
+        Save();
+        Reload();
+    }
+
+    /// <summary>Removes the microphone shortcut's keys and switches it off.</summary>
+    internal void ClearMicrophone()
+    {
+        var cleared = Binding.CreateMicrophone();
+        cleared.Id = _settings.Current.Microphone.Shortcut.Id;
+        ReplaceMicrophone(cleared);
+    }
+
     internal void Delete(BindingItemViewModel item)
     {
         _settings.Current.Bindings.RemoveAll(b => b.Id == item.Model.Id);
@@ -66,6 +104,7 @@ public sealed partial class ShortcutsViewModel : ObservableObject
     private void Reload()
     {
         Focused = CreateItem(_settings.Current.FocusedAppBinding);
+        Microphone = CreateItem(_settings.Current.Microphone.Shortcut);
         Apps.Clear();
         foreach (var binding in _settings.Current.AppBindings) Apps.Add(CreateItem(binding));
         OnPropertyChanged(nameof(HasNoApps));
@@ -82,7 +121,7 @@ public sealed partial class ShortcutsViewModel : ObservableObject
 
     private void ApplyErrors()
     {
-        foreach (var item in Apps.Prepend(Focused))
+        foreach (var item in Apps.Prepend(Focused).Append(Microphone))
             item.Error = _hotkeys.Errors.TryGetValue(item.Model.Id, out var error) ? error : null;
     }
 }

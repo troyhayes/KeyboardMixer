@@ -3,69 +3,176 @@
     x:Class="KeyboardMixer.Views.FlyoutWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:KeyboardMixer.Views"
     Title="KeyboardMixer volume">
 
-    <Grid
-        x:Name="Root"
-        Padding="16,0,18,0"
-        ColumnSpacing="14">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
+    <!--
+        Row 1 is the main row (the app being changed). The expanded mixer goes in row 0 when the
+        flyout sits at the bottom of the screen (it grows upward) and in row 2 when it sits at the top.
+    -->
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="72" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-        <!--  Click the icon to mute, like the Windows volume flyout. Transparent background so the whole square is clickable.  -->
-        <Grid
-            x:Name="IconArea"
-            Width="32"
-            Height="32"
-            VerticalAlignment="Center"
-            AllowFocusOnInteraction="False"
-            Background="Transparent">
-            <FontIcon
-                x:Name="FallbackIcon"
-                FontSize="22"
-                Glyph="&#xE767;" />
-            <Image
-                x:Name="AppIcon"
-                Width="32"
-                Height="32" />
-        </Grid>
-
-        <StackPanel
-            Grid.Column="1"
-            VerticalAlignment="Center"
-            Spacing="2">
+        <StackPanel x:Name="MixerPanel" Visibility="Collapsed">
+            <ScrollViewer
+                x:Name="MixerScroll"
+                HorizontalScrollMode="Disabled"
+                VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="MixerList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:MixerRow">
+                            <Grid
+                                Height="56"
+                                Padding="20,0,18,0"
+                                ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid
+                                    Width="24"
+                                    Height="24"
+                                    VerticalAlignment="Center"
+                                    AllowFocusOnInteraction="False"
+                                    Background="Transparent"
+                                    Tapped="{x:Bind ToggleMute}"
+                                    ToolTipService.ToolTip="Mute or unmute">
+                                    <Image
+                                        Width="24"
+                                        Height="24"
+                                        Source="{x:Bind Icon, Mode=OneWay}" />
+                                </Grid>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock
+                                        MaxLines="1"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="{x:Bind DisplayName}"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <Slider
+                                        AllowFocusOnInteraction="False"
+                                        IsTabStop="False"
+                                        IsThumbToolTipEnabled="False"
+                                        Maximum="100"
+                                        Minimum="0"
+                                        Opacity="{x:Bind SliderOpacity, Mode=OneWay}"
+                                        StepFrequency="1"
+                                        Value="{x:Bind Volume, Mode=TwoWay}" />
+                                </StackPanel>
+                                <TextBlock
+                                    Grid.Column="2"
+                                    MinWidth="30"
+                                    Margin="0,16,0,0"
+                                    VerticalAlignment="Center"
+                                    Text="{x:Bind LevelText, Mode=OneWay}"
+                                    TextAlignment="Right" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
             <TextBlock
-                x:Name="AppName"
-                MaxLines="1"
-                Style="{StaticResource BodyStrongTextBlockStyle}"
-                TextTrimming="CharacterEllipsis" />
-            <!--  Never takes focus, so clicking it can't pull focus away from a game.  -->
-            <Slider
-                x:Name="VolumeSlider"
-                AllowFocusOnInteraction="False"
-                IsTabStop="False"
-                IsThumbToolTipEnabled="False"
-                Maximum="100"
-                Minimum="0"
-                StepFrequency="1" />
-            <TextBlock
-                x:Name="NoAudioText"
-                Margin="0,4,0,8"
+                x:Name="NoOtherAppsText"
+                Height="56"
+                Padding="20,18,18,0"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="Not playing audio"
+                Text="No other apps are playing audio"
                 Visibility="Collapsed" />
+            <Border
+                x:Name="MixerDivider"
+                Height="1"
+                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
         </StackPanel>
 
-        <TextBlock
-            x:Name="VolumeText"
-            Grid.Column="2"
-            MinWidth="30"
-            Margin="0,22,0,0"
-            VerticalAlignment="Center"
-            Style="{StaticResource BodyStrongTextBlockStyle}"
-            TextAlignment="Right" />
+        <Grid
+            x:Name="MainRow"
+            Grid.Row="1"
+            Padding="16,0,18,0"
+            Background="Transparent"
+            ColumnSpacing="14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!--  Click the icon to mute, like the Windows volume flyout. Transparent background so the whole square is clickable.  -->
+            <Grid
+                x:Name="IconArea"
+                Width="32"
+                Height="32"
+                VerticalAlignment="Center"
+                AllowFocusOnInteraction="False"
+                Background="Transparent">
+                <FontIcon
+                    x:Name="FallbackIcon"
+                    FontSize="22"
+                    Glyph="&#xE767;" />
+                <Image
+                    x:Name="AppIcon"
+                    Width="32"
+                    Height="32" />
+            </Grid>
+
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Spacing="2">
+                <TextBlock
+                    x:Name="AppName"
+                    MaxLines="1"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    TextTrimming="CharacterEllipsis" />
+                <!--  Never takes focus, so clicking it can't pull focus away from a game.  -->
+                <Slider
+                    x:Name="VolumeSlider"
+                    AllowFocusOnInteraction="False"
+                    IsTabStop="False"
+                    IsThumbToolTipEnabled="False"
+                    Maximum="100"
+                    Minimum="0"
+                    StepFrequency="1" />
+                <TextBlock
+                    x:Name="NoAudioText"
+                    Margin="0,4,0,8"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Not playing audio"
+                    Visibility="Collapsed" />
+            </StackPanel>
+
+            <!--  Shows every app playing audio; points the way the flyout will grow.  -->
+            <Button
+                x:Name="ExpandButton"
+                Grid.Column="2"
+                Width="28"
+                Height="22"
+                Margin="0,6,-10,0"
+                Padding="0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.Name="Show all apps"
+                IsTabStop="False"
+                Style="{StaticResource SubtleButtonStyle}"
+                ToolTipService.ToolTip="Show all apps">
+                <FontIcon
+                    x:Name="ExpandGlyph"
+                    FontSize="12"
+                    Glyph="&#xE70E;" />
+            </Button>
+
+            <TextBlock
+                x:Name="VolumeText"
+                Grid.Column="2"
+                MinWidth="30"
+                Margin="0,22,0,0"
+                VerticalAlignment="Center"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                TextAlignment="Right" />
+        </Grid>
     </Grid>
 </Window>

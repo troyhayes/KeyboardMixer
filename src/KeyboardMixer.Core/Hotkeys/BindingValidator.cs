@@ -10,6 +10,9 @@ public sealed record BindingValidationResult(bool IsValid, string? Error)
 
 public static class BindingValidator
 {
+    /// <summary>KeyboardMixer's own program, which it never controls.</summary>
+    public const string OwnExeName = "keyboardmixer.exe";
+
     /// <summary>
     /// Checks a new or edited binding against the existing ones. <paramref name="existing"/> may
     /// include the binding being edited (matched by Id); it is ignored for conflict checks.
@@ -28,6 +31,9 @@ public static class BindingValidator
 
             if (!ExeName.IsValid(candidate.ExeName))
                 return BindingValidationResult.Invalid("Enter a valid program name, like spotify.exe.");
+
+            if (ExeName.Matches(candidate.ExeName, OwnExeName))
+                return BindingValidationResult.Invalid("KeyboardMixer can't change its own volume. Choose another app.");
         }
 
         foreach (var other in existing)
@@ -47,6 +53,9 @@ public static class BindingValidator
     public static string? ValidateKeys(Binding binding)
     {
         var keys = binding.GetKeys().ToList();
+
+        if (binding.Target == BindingTarget.Microphone && (keys.Count == 0 || !VirtualKeys.IsAllowed(keys[0].Key)))
+            return "Choose a key to mute and unmute the microphone.";
 
         if (keys.Any(k => !VirtualKeys.IsAllowed(k.Key)))
             return "Choose a key for volume up and volume down.";

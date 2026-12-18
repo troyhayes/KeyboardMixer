@@ -4,6 +4,7 @@ using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KeyboardMixer.Core.Hotkeys;
 using KeyboardMixer.Core.Processes;
+using KeyboardMixer.Native;
 using KeyboardMixer.ViewModels;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -51,6 +52,12 @@ public sealed partial class ShortcutDialog : ContentDialog
     /// <summary>The action whose key is being recorded, or null when not recording.</summary>
     private BindingAction? _recording;
 
+    /// <summary>
+    /// Captures keys while recording, before Windows or other shortcuts act on them, so recording
+    /// Ctrl + Mute doesn't also mute the system. Created on first use, removed when the dialog closes.
+    /// </summary>
+    private KeyRecorder? _recorder;
+
     /// <summary>Swallow the key-up of a captured key so it can't click the focused button.</summary>
     private bool _swallowKeyUp;
 
@@ -60,9 +67,21 @@ public sealed partial class ShortcutDialog : ContentDialog
         Result = working;
         _existing = existing;
 
-        Title = working.Target == BindingTarget.FocusedApp
-            ? "Edit focused app shortcut"
-            : isNew ? "Add shortcut" : "Edit shortcut";
+        Title = working.Target switch
+        {
+            BindingTarget.FocusedApp => "Edit focused app shortcut",
+            BindingTarget.Microphone => "Microphone mute shortcut",
+            _ => isNew ? "Add shortcut" : "Edit shortcut",
+        };
+
+        if (working.Target == BindingTarget.Microphone)
+        {
+            // One key that toggles the microphone; no volume keys.
+            KeysHint.Text = "Pick the keys to hold, then click the key below and press the key that mutes and unmutes your microphone.";
+            UpLabel.Visibility = UpKeyButton.Visibility = Visibility.Collapsed;
+            DownLabel.Visibility = DownKeyButton.Visibility = Visibility.Collapsed;
+            MuteLabel.Text = "Mute / unmute";
+        }
 
         WinToggle.IsChecked = working.Modifiers.HasFlag(HotkeyModifiers.Win);
         CtrlToggle.IsChecked = working.Modifiers.HasFlag(HotkeyModifiers.Ctrl);
@@ -74,8 +93,9 @@ public sealed partial class ShortcutDialog : ContentDialog
         // Esc/Enter handling, so any key can be recorded.
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
+        Closed += (_, _) => _recorder?.Dispose();
 
-        if (working.Target == BindingTarget.FocusedApp)
+        if (working.Target != BindingTarget.Application)
         {
             AppSection.Visibility = Visibility.Collapsed;
         }
@@ -116,15 +136,44 @@ public sealed partial class ShortcutDialog : ContentDialog
     private void OnKeyButtonClick(object sender, RoutedEventArgs e)
     {
         var action = Enum.Parse<BindingAction>((string)((FrameworkElement)sender).Tag);
-        _recording = _recording == action ? null : action;
-        UpdateKeyButtons();
+        SetRecording(_recording == action ? null : action);
     }
 
     private void OnKeyButtonLostFocus(object sender, RoutedEventArgs e)
     {
         if (_recording is null) return;
-        _recording = null;
+        SetRecording(null);
+    }
+
+    private void SetRecording(BindingAction? action)
+    {
+        _recording = action;
+        if (action is null)
+        {
+            _recorder?.Disarm();
+        }
+        else
+        {
+            if (_recorder is null)
+            {
+                _recorder = new KeyRecorder(DispatcherQueue);
+                _recorder.KeyRecorded += OnKeyRecorded;
+                _recorder.Cancelled += () => SetRecording(null);
+            }
+            // If the hook can't be installed, OnPreviewKeyDown still records keys inside the dialog.
+            _recorder.Arm();
+        }
         UpdateKeyButtons();
+    }
+
+    private void OnKeyRecorded(int vk, HotkeyModifiers held)
+    {
+        if (_recording is not BindingAction action) return;
+        // If modifiers are held while pressing the key, take those as the shortcut's modifiers.
+        if (held != HotkeyModifiers.None) SetModifiers(held);
+        Result.SetKey(action, vk);
+        SetRecording(null);
+        Validate();
     }
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -190,11 +239,14 @@ public sealed partial class ShortcutDialog : ContentDialog
 
     private void UpdateKeyButtons()
     {
+        if (_recording is null) _recorder?.Disarm(); // every way of ending recording comes through here
+
         UpKeyButton.Content = KeyLabel(BindingAction.VolumeUp);
         DownKeyButton.Content = KeyLabel(BindingAction.VolumeDown);
         MuteKeyButton.Content = KeyLabel(BindingAction.ToggleMute);
-        ClearMuteButton.Visibility = Result.MuteKey == 0 ? Visibility.Collapsed : Visibility.Visible;
-        ResetKeysButton.Visibility = Result.UsesMediaKeys && Result.MuteKey != 0 ? Visibility.Collapsed : Visibility.Visible;
+        bool isMicrophone = Result.Target == BindingTarget.Microphone;
+        ClearMuteButton.Visibility = Result.MuteKey == 0 || isMicrophone ? Visibility.Collapsed : Visibility.Visible;
+        ResetKeysButton.Visibility = isMicrophone || (Result.UsesMediaKeys && Result.MuteKey != 0) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private string KeyLabel(BindingAction action)
@@ -282,11 +334,8 @@ public sealed partial class ShortcutDialog : ContentDialog
         if (firstLoad) LoadingRing.IsActive = true;
         try
         {
-            // Leave KeyboardMixer itself out: its tick sounds give it an audio session of its own.
-            string? ownExe = Path.GetFileName(Environment.ProcessPath);
-            var apps = (await App.Current.Audio.RunAsync(audio => audio.GetApps()))
-                .Where(a => !ExeName.Matches(a.ExeName, ownExe))
-                .ToList();
+            // KeyboardMixer's own audio is never listed (the audio service skips it).
+            var apps = await App.Current.Audio.RunAsync(audio => audio.GetApps());
 
             var present = apps.Select(a => a.ExeName).ToHashSet(StringComparer.OrdinalIgnoreCase);
             for (int i = _choices.Count - 1; i >= 0; i--)
@@ -355,7 +404,9 @@ public sealed partial class ShortcutDialog : ContentDialog
 
         // Don't nag about the app before the user has had a chance to pick one.
         bool appNotChosenYet = Result.Target == BindingTarget.Application && string.IsNullOrWhiteSpace(Result.ExeName);
+        bool micKeyNotChosenYet = Result.Target == BindingTarget.Microphone && Result.MuteKey == 0;
         ErrorBar.Message = result.Error ?? "";
-        ErrorBar.IsOpen = !result.IsValid && !(appNotChosenYet && BindingValidator.ValidateKeys(Result) is null);
+        ErrorBar.IsOpen = !result.IsValid && !micKeyNotChosenYet &&
+            !(appNotChosenYet && BindingValidator.ValidateKeys(Result) is null);
     }
 }
