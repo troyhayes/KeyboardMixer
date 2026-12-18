@@ -22,6 +22,7 @@ internal sealed class MixerController
     private readonly AudioWorker _audio;
     private readonly FlyoutWindow _flyout;
     private readonly ForegroundTracker _focusHistory;
+    private readonly ExePathRepair _pathRepair;
 
     // The focused-app fallback's last pick, reused briefly so holding a key doesn't re-check
     // every audio session on every auto-repeat.
@@ -41,8 +42,9 @@ internal sealed class MixerController
     private readonly List<PendingChange> _queue = [];
     private bool _applying;
 
-    public MixerController(SettingsService settings, HotkeyService hotkeys, AudioWorker audio, FlyoutWindow flyout, ForegroundTracker focusHistory)
+    public MixerController(SettingsService settings, HotkeyService hotkeys, AudioWorker audio, FlyoutWindow flyout, ForegroundTracker focusHistory, ExePathRepair pathRepair)
     {
+        _pathRepair = pathRepair;
         _settings = settings;
         _audio = audio;
         _flyout = flyout;
@@ -222,6 +224,12 @@ internal sealed class MixerController
         {
             binding.ExePath = change.ExePath;
             _settings.Save();
+        }
+        else
+        {
+            // Not playing audio, so the session can't say where it lives; if the saved path is
+            // gone (the app updated into a new folder), look for it in the background.
+            _ = _pathRepair.RepairAsync(binding);
         }
 
         _flyout.ShowChange(change, shown);

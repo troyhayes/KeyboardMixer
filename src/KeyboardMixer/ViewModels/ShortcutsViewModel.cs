@@ -52,9 +52,23 @@ public sealed partial class ShortcutsViewModel : ObservableObject
     internal IReadOnlyList<Binding> AllBindings => _settings.Current.AllShortcuts.ToList();
 
     /// <summary>Subscribe while the page is visible.</summary>
-    public void Attach() => _hotkeys.StateChanged += OnHotkeyStateChanged;
+    public void Attach()
+    {
+        _hotkeys.StateChanged += OnHotkeyStateChanged;
+        _settings.Changed += OnSettingsChanged;
+        foreach (var item in Apps) item.RefreshIcon(); // paths may have been fixed while hidden
+    }
 
-    public void Detach() => _hotkeys.StateChanged -= OnHotkeyStateChanged;
+    public void Detach()
+    {
+        _hotkeys.StateChanged -= OnHotkeyStateChanged;
+        _settings.Changed -= OnSettingsChanged;
+    }
+
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        foreach (var item in Apps) item.RefreshIcon();
+    }
 
     [RelayCommand]
     private void Resume() => _hotkeys.SetPaused(false);

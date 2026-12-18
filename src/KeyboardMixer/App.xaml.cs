@@ -54,6 +54,7 @@ public partial class App : Application
     internal FlyoutWindow Flyout { get; private set; } = null!;
     internal MixerController Mixer { get; private set; } = null!;
     internal ForegroundTracker FocusHistory { get; } = new();
+    internal ExePathRepair PathRepair { get; private set; } = null!;
 
     public static string IconPath => Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico");
 
@@ -83,7 +84,8 @@ public partial class App : Application
 
         FocusHistory.SetEnabled(Settings.Current.FocusedAppFallback);
         Settings.Changed += (_, _) => FocusHistory.SetEnabled(Settings.Current.FocusedAppFallback);
-        Mixer = new MixerController(Settings, Hotkeys, Audio, Flyout, FocusHistory);
+        PathRepair = new ExePathRepair(Settings);
+        Mixer = new MixerController(Settings, Hotkeys, Audio, Flyout, FocusHistory, PathRepair);
 
         _tray = new TrayIcon(_host, IconPath, "KeyboardMixer");
         _tray.LeftClick += ShowMainWindow;

@@ -11,6 +11,7 @@ public sealed partial class BindingItemViewModel : ObservableObject
     internal static readonly ImageSource GenericAppIcon = new SvgImageSource(new Uri("ms-appx:///Assets/generic-app.svg"));
 
     private readonly Action _save;
+    private string? _iconPath; // the path the current icon was loaded from
 
     internal BindingItemViewModel(Binding model, Action save)
     {
@@ -66,10 +67,24 @@ public sealed partial class BindingItemViewModel : ObservableObject
         }
     }
 
+    /// <summary>Reloads the icon if the shortcut's saved path has changed (for example after an app update).</summary>
+    internal void RefreshIcon()
+    {
+        if (!string.Equals(_iconPath, Model.ExePath, StringComparison.OrdinalIgnoreCase)) _ = LoadIconAsync();
+    }
+
     private async Task LoadIconAsync()
     {
         if (Model.Target != BindingTarget.Application) return;
-        var icon = await App.Current.Icons.GetAsync(Model.ExePath);
-        if (icon is not null) Icon = icon;
+        string? path = Model.ExePath;
+        _iconPath = path;
+        if (!string.IsNullOrEmpty(path) && !File.Exists(path))
+        {
+            // The app moved; once the new path is saved, RefreshIcon loads the icon from it.
+            _ = App.Current.PathRepair.RepairAsync(Model);
+            return;
+        }
+        var icon = await App.Current.Icons.GetAsync(path);
+        if (icon is not null && _iconPath == path) Icon = icon;
     }
 }
