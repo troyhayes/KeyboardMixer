@@ -67,6 +67,7 @@
                 Margin="0,0,0,12"
                 IsClosable="False"
                 IsOpen="{x:Bind ViewModel.IsPaused, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.IsPaused, Mode=OneWay}"
                 Message="Keyboard shortcuts won't work until you resume them."
                 Severity="Warning">
                 <InfoBar.ActionButton>
@@ -74,7 +75,11 @@
                 </InfoBar.ActionButton>
             </InfoBar>
 
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="Whichever app you're using" />
+            <!-- First section: no extra space above it, the page padding is enough -->
+            <TextBlock
+                Margin="1,0,0,6"
+                Style="{StaticResource SettingsSectionHeaderStyle}"
+                Text="Whichever app you're using" />
 
             <controls:SettingsCard Description="{x:Bind ViewModel.Focused.Subtitle, Mode=OneWay}" Header="{x:Bind ViewModel.Focused.Title, Mode=OneWay}">
                 <controls:SettingsCard.HeaderIcon>

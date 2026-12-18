@@ -76,7 +76,7 @@ public sealed class AppSettings
     public FlyoutSettings Flyout { get; set; } = new();
 
     /// <summary>Record every shortcut press and flyout in log.txt, for tracking down problems.</summary>
-    public bool DetailedLogging { get; set; } = true;
+    public bool DetailedLogging { get; set; }
 
     public List<Binding> Bindings { get; set; } = [];
 

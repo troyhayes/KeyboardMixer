@@ -30,6 +30,7 @@ public sealed class SettingsTests : IDisposable
         var s = AppSettings.CreateDefault();
         Assert.False(s.FocusedAppFallback);
         Assert.False(s.Flyout.AlwaysShowAllApps);
+        Assert.False(s.DetailedLogging);
     }
 
     [Fact]

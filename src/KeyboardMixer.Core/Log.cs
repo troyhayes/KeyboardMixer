@@ -38,7 +38,7 @@ public static class Log
     public static string FilePath => s_path;
 
     /// <summary>Whether <see cref="Detail"/> lines (every key press and flyout) are recorded.</summary>
-    public static bool DetailedEnabled { get; set; } = true;
+    public static bool DetailedEnabled { get; set; }
 
     public static void Info(string message) => Enqueue("INFO", message);
 
